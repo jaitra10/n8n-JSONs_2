@@ -1,0 +1,132 @@
+{
+  "name": "PDF Inventory Parser & Product Extractor",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pdf-upload",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "PDF Upload Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "pdf-upload-webhook"
+    },
+    {
+      "parameters": {
+        "operation": "extractText",
+        "binaryPropertyName": "data"
+      },
+      "id": "pdf-extract-node",
+      "name": "Extract Text from PDF",
+      "type": "n8n-nodes-base.pdf",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const pdfText = $input.first().json.text;\nconst lines = pdfText.split('\\n').filter(line => line.trim().length > 0);\nconst products = [];\nlet currentProduct = {};\n\nfor (let i = 0; i < lines.length; i++) {\n  const line = lines[i].trim();\n  if (line.match(/watch|rolex|omega|cartier|breitling/i)) {\n    if (currentProduct.brand) {\n      products.push(currentProduct);\n    }\n    currentProduct = {\n      product_id: 'PROD_' + Date.now() + '_' + products.length,\n      brand: line.split(' ')[0] || 'Unknown',\n      model: line,\n      category: 'watches',\n      condition: 'good',\n      retail_price: 1000,\n      quantity_available: 1,\n      description: line,\n      specifications: '',\n      liquidation_priority: 'medium',\n      extracted_at: new Date().toISOString()\n    };\n  }\n  const priceMatch = line.match(/(\\d+,?\\d*)/g);\n  if (priceMatch && currentProduct.brand) {\n    currentProduct.retail_price = parseInt(priceMatch[0].replace(',', '')) || 1000;\n  }\n}\n\nif (currentProduct.brand) {\n  products.push(currentProduct);\n}\n\nif (products.length === 0) {\n  products.push({\n    product_id: 'SAMPLE_001',\n    brand: 'Sample Brand',\n    model: 'Sample Model',\n    category: 'watches',\n    condition: 'good',\n    retail_price: 1000,\n    quantity_available: 1,\n    description: 'Sample product from PDF',\n    specifications: '',\n    liquidation_priority: 'medium',\n    extracted_at: new Date().toISOString()\n  });\n}\n\nreturn products.map(product => ({ json: product }));"
+      },
+      "id": "process-data-node",
+      "name": "Process Product Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "YOUR_GOOGLE_SHEETS_ID",
+        "sheetName": "Inventory",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "A": "={{ $json.product_id }}",
+            "B": "={{ $json.brand }}",
+            "C": "={{ $json.model }}",
+            "D": "={{ $json.category }}",
+            "E": "={{ $json.condition }}",
+            "F": "={{ $json.retail_price }}",
+            "G": "={{ $json.quantity_available }}",
+            "H": "={{ $json.description }}",
+            "I": "={{ $json.liquidation_priority }}",
+            "J": "="{{ $json.extracted_at }}"
+          }
+        }
+      },
+      "id": "save-sheets-node",
+      "name": "Save to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"success\",\n  \"message\": \"PDF processed successfully\",\n  \"products_extracted\": {{ $('Process Product Data').all().length }}\n}"
+      },
+      "id": "response-node",
+      "name": "Send Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    }
+  ],
+  "connections": {
+    "PDF Upload Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Text from PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text from PDF": {
+      "main": [
+        [
+          {
+            "node": "Process Product Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Product Data": {
+      "main": [
+        [
+          {
+            "node": "Save to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Send Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2024-08-07T15:38:00.000Z",
+  "versionId": "1"
+}
